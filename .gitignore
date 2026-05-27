@@ -1,3 +1,7 @@
 node_modules/
 .env
 *.db
+cloudflared.deb
+uptime-kuma/
+caddy/data/
+caddy/config/
