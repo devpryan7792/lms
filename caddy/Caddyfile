@@ -1,75 +1,23 @@
-# ============================================================
-# Caddyfile — LOCAL DEV
-# All services accessible via localhost subpaths
-# Caddy auto-reloads when this file changes — no restart needed
-# ============================================================
+{
+  auto_https off
+}
 
-# ── Frontend ──────────────────────────────────────────────
 :80 {
   reverse_proxy frontend:3000
 }
 
-# ── Backend API ───────────────────────────────────────────
-api.localhost {
+:3001 {
   reverse_proxy backend:3001
 }
 
-# ── Authentik ─────────────────────────────────────────────
-auth.localhost {
+:9300 {
   reverse_proxy authentik-server:9000
 }
 
-# ── MinIO Console ─────────────────────────────────────────
-minio.localhost {
-  reverse_proxy minio:9001
-}
-
-# ── Temporal UI ───────────────────────────────────────────
-temporal.localhost {
-  reverse_proxy temporal-ui:8080
-}
-
-# ── Directus CMS ──────────────────────────────────────────
-cms.localhost {
-  reverse_proxy directus:8055
-}
-
-# ── PostHog ───────────────────────────────────────────────
-analytics.localhost {
-  reverse_proxy posthog:8000
-}
-
-# ── Grafana ───────────────────────────────────────────────
-grafana.localhost {
+:3300 {
   reverse_proxy grafana:3000
 }
 
-# ── Uptime Kuma ───────────────────────────────────────────
-uptime.localhost {
-  reverse_proxy uptime-kuma:3001
-}
-
-# ── GlitchTip ─────────────────────────────────────────────
-errors.localhost {
-  reverse_proxy glitchtip:8000
-}
-
-# ── Novu ──────────────────────────────────────────────────
-notifications.localhost {
-  reverse_proxy novu-web:4200
-}
-
-# ── Unleash ───────────────────────────────────────────────
-flags.localhost {
-  reverse_proxy unleash:4242
-}
-
-# ── Lago ──────────────────────────────────────────────────
-billing.localhost {
-  reverse_proxy lago:3000
-}
-
-# ── Infisical ─────────────────────────────────────────────
-secrets.localhost {
-  reverse_proxy infisical:8080
+:9001 {
+  reverse_proxy minio:9001
 }

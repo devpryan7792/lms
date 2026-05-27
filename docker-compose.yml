@@ -341,6 +341,17 @@ services:
       - "3200:4200"
     networks: [lms]
 
+
+  maddy:
+    image: foxcpp/maddy:latest
+    profiles: [notify]
+    restart: unless-stopped
+    ports:
+      - "25:25"
+      - "587:587"
+    volumes:
+      - ./maddy:/data
+    networks: [lms]
   mongo:
     image: mongo:7
     <<: [*restart, *logging]
@@ -348,24 +359,6 @@ services:
     volumes:
       - novu_data:/data/db
     networks: [lms]
-
-  postal:
-    image: ghcr.io/postalserver/postal:latest
-    <<: [*restart, *logging]
-    profiles: [notify]
-    volumes:
-      - postal_data:/opt/postal/config
-    ports:
-      - "5000:5000"
-      - "25:25"
-    networks: [lms]
-    depends_on:
-      - postgres
-      - redis
-
-# ============================================================
-# PHASE 6 — PRODUCT LAYER
-# ============================================================
 
   typesense:
     image: typesense/typesense:27.1
@@ -427,26 +420,6 @@ services:
     ports:
       - "8090:8080"
     networks: [lms]
-
-  posthog:
-    image: posthog/posthog:latest
-    <<: [*restart, *logging]
-    profiles: [product]
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lms}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/posthog
-      REDIS_URL: redis://redis:6379
-      SECRET_KEY: ${POSTHOG_SECRET:-changeme}
-      SITE_URL: http://localhost:8000
-      DISABLE_SECURE_SSL_REDIRECT: "true"
-      IS_BEHIND_PROXY: "true"
-    ports:
-      - "8000:8000"
-    networks: [lms]
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
 
   unleash:
     image: unleashorg/unleash-server:latest
