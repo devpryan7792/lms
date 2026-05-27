@@ -1,0 +1,598 @@
+# ============================================================
+# LMS FULL STACK — docker-compose.yml
+# Usage:
+#   docker compose --profile data up -d        # Phase 1
+#   docker compose --profile edge up -d        # Phase 2
+#   docker compose --profile app up -d         # Phase 3
+#   docker compose --profile async up -d       # Phase 4
+#   docker compose --profile notify up -d      # Phase 5
+#   docker compose --profile product up -d     # Phase 6
+#   docker compose --profile observe up -d     # Phase 7
+#   docker compose --profile payments up -d    # Phase 8
+#
+#   docker compose --profile data --profile edge --profile app up -d  # multiple
+#   docker compose down                        # stop everything
+#   docker compose logs -f <service>           # tail logs
+# ============================================================
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-logging: &logging
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+networks:
+  lms:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  authentik_data:
+  temporal_data:
+  grafana_data:
+  prometheus_data:
+  loki_data:
+  lago_data:
+  typesense_data:
+  directus_data:
+  glitchtip_data:
+  postal_data:
+  novu_data:
+
+# ============================================================
+# PHASE 1 — DATA LAYER
+# ============================================================
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    <<: [*restart, *logging]
+    profiles: [data]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lms}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-lms}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    networks: [lms]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lms}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: valkey/valkey:7-alpine
+    <<: [*restart, *logging]
+    profiles: [data]
+    command: valkey-server --save 60 1 --loglevel warning
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks: [lms]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    <<: [*restart, *logging]
+    profiles: [data]
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-changeme}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks: [lms]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+# ============================================================
+# PHASE 2 — EDGE + AUTH
+# ============================================================
+
+  caddy:
+    image: caddy:2-alpine
+    <<: [*restart, *logging]
+    profiles: [edge]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile
+      - ./caddy/data:/data
+      - ./caddy/config:/config
+    networks: [lms]
+    depends_on:
+      - authentik-server
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:2024.12
+    <<: [*restart, *logging]
+    profiles: [edge]
+    command: server
+    environment:
+      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__USER: ${POSTGRES_USER:-lms}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-changeme-32-char-secret-key-here}
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    volumes:
+      - authentik_data:/media
+      - authentik_data:/templates
+    ports:
+      - "9300:9000"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2024.12
+    <<: [*restart, *logging]
+    profiles: [edge]
+    command: worker
+    environment:
+      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__USER: ${POSTGRES_USER:-lms}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-changeme-32-char-secret-key-here}
+    volumes:
+      - authentik_data:/media
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [lms]
+    depends_on:
+      - authentik-server
+
+# ============================================================
+# PHASE 3 — APP LAYER (Next.js + Hono — HOT RELOAD)
+# ============================================================
+
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile.dev
+    <<: [*restart, *logging]
+    profiles: [app]
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      NEXT_PUBLIC_SOKETI_HOST: localhost
+      NEXT_PUBLIC_SOKETI_PORT: 6001
+      NEXT_PUBLIC_POSTHOG_KEY: ${POSTHOG_KEY:-}
+    volumes:
+      - ./apps/frontend:/app
+      - /app/node_modules
+      - /app/.next
+    ports:
+      - "3000:3000"
+    networks: [lms]
+    command: npm run dev
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile.dev
+    <<: [*restart, *logging]
+    profiles: [app]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lms}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-lms}
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-changeme}
+      AUTHENTIK_URL: http://authentik-server:9000
+      SOKETI_HOST: soketi
+      SOKETI_PORT: 6001
+      SOKETI_APP_ID: ${SOKETI_APP_ID:-lms}
+      SOKETI_APP_KEY: ${SOKETI_APP_KEY:-lms-key}
+      SOKETI_APP_SECRET: ${SOKETI_APP_SECRET:-lms-secret}
+    volumes:
+      - ./apps/backend:/app
+      - /app/node_modules
+    ports:
+      - "3001:3001"
+    networks: [lms]
+    command: npm run dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+# ============================================================
+# PHASE 4 — ASYNC LAYER
+# ============================================================
+
+  soketi:
+    image: quay.io/soketi/soketi:latest-16-alpine
+    <<: [*restart, *logging]
+    profiles: [async]
+    environment:
+      SOKETI_DEBUG: "0"
+      SOKETI_DEFAULT_APP_ID: ${SOKETI_APP_ID:-lms}
+      SOKETI_DEFAULT_APP_KEY: ${SOKETI_APP_KEY:-lms-key}
+      SOKETI_DEFAULT_APP_SECRET: ${SOKETI_APP_SECRET:-lms-secret}
+      SOKETI_DB_REDIS_HOST: redis
+      SOKETI_DB_REDIS_PORT: 6379
+    ports:
+      - "6001:6001"
+      - "9601:9601"
+    networks: [lms]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  temporal:
+    image: temporalio/auto-setup:1.24
+    <<: [*restart, *logging]
+    profiles: [async]
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-lms}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_SEEDS: postgres
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+    volumes:
+      - ./temporal-config:/etc/temporal/config/dynamicconfig
+    ports:
+      - "7233:7233"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    <<: [*restart, *logging]
+    profiles: [async]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "8080:8080"
+    networks: [lms]
+    depends_on:
+      - temporal
+
+# ============================================================
+# PHASE 5 — NOTIFICATIONS
+# ============================================================
+
+  novu-api:
+    image: ghcr.io/novuhq/novu/api:latest
+    <<: [*restart, *logging]
+    profiles: [notify]
+    environment:
+      NODE_ENV: production
+      MONGO_URL: mongodb://mongo:27017/novu
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${NOVU_JWT_SECRET:-changeme}
+      STORE_ENCRYPTION_KEY: ${NOVU_ENCRYPTION_KEY:-changeme-32chars}
+      STEP_RESOLVER_DISPATCH_URL: http://novu-api:3000
+      NEW_RELIC_ENABLED: "false"
+      NOVU_SECRET_KEY: ${NOVU_JWT_SECRET:-changeme}
+      DISABLE_BROADCAST_QUEUE: "true"
+    ports:
+      - "3100:3000"
+    networks: [lms]
+    depends_on:
+      - mongo
+      - redis
+
+  novu-worker:
+    image: ghcr.io/novuhq/novu/worker:latest
+    <<: [*restart, *logging]
+    profiles: [notify]
+    environment:
+      NODE_ENV: production
+      MONGO_URL: mongodb://mongo:27017/novu
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: ${NOVU_JWT_SECRET:-changeme}
+      STORE_ENCRYPTION_KEY: ${NOVU_ENCRYPTION_KEY:-changeme-32chars}
+      NEW_RELIC_ENABLED: "false"
+      NOVU_SECRET_KEY: ${NOVU_JWT_SECRET:-changeme}
+      DISABLE_BROADCAST_QUEUE: "true"
+    networks: [lms]
+    depends_on:
+      - mongo
+      - redis
+
+  novu-web:
+    image: ghcr.io/novuhq/novu/web:latest
+    <<: [*restart, *logging]
+    profiles: [notify]
+    environment:
+      REACT_APP_API_URL: http://localhost:3100
+      REACT_APP_WS_URL: http://localhost:3101
+    ports:
+      - "3200:4200"
+    networks: [lms]
+
+  mongo:
+    image: mongo:7
+    <<: [*restart, *logging]
+    profiles: [notify]
+    volumes:
+      - novu_data:/data/db
+    networks: [lms]
+
+  postal:
+    image: ghcr.io/postalserver/postal:latest
+    <<: [*restart, *logging]
+    profiles: [notify]
+    volumes:
+      - postal_data:/opt/postal/config
+    ports:
+      - "5000:5000"
+      - "25:25"
+    networks: [lms]
+    depends_on:
+      - postgres
+      - redis
+
+# ============================================================
+# PHASE 6 — PRODUCT LAYER
+# ============================================================
+
+  typesense:
+    image: typesense/typesense:27.1
+    <<: [*restart, *logging]
+    profiles: [product]
+    environment:
+      TYPESENSE_DATA_DIR: /data
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-changeme}
+    volumes:
+      - typesense_data:/data
+    ports:
+      - "8108:8108"
+    networks: [lms]
+
+  directus:
+    image: directus/directus:11
+    <<: [*restart, *logging]
+    profiles: [product]
+    environment:
+      SECRET: ${DIRECTUS_SECRET:-changeme}
+      DB_CLIENT: pg
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: directus
+      DB_USER: ${POSTGRES_USER:-lms}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      ADMIN_EMAIL: ${DIRECTUS_ADMIN_EMAIL:-admin@lms.local}
+      ADMIN_PASSWORD: ${DIRECTUS_ADMIN_PASSWORD:-changeme}
+      STORAGE_LOCATIONS: minio
+      STORAGE_MINIO_DRIVER: s3
+      STORAGE_MINIO_ENDPOINT: http://minio:9000
+      STORAGE_MINIO_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      STORAGE_MINIO_SECRET: ${MINIO_ROOT_PASSWORD:-changeme}
+      STORAGE_MINIO_BUCKET: directus
+      STORAGE_MINIO_REGION: us-east-1
+      STORAGE_MINIO_FORCE_PATH_STYLE: "true"
+    volumes:
+      - directus_data:/directus/uploads
+    ports:
+      - "8055:8055"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  imgproxy:
+    image: darthsim/imgproxy:latest
+    <<: [*restart, *logging]
+    profiles: [product]
+    environment:
+      IMGPROXY_KEY: ${IMGPROXY_KEY:-changeme}
+      IMGPROXY_SALT: ${IMGPROXY_SALT:-changeme}
+      IMGPROXY_USE_S3: "true"
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-changeme}
+      IMGPROXY_S3_ENDPOINT: http://minio:9000
+    ports:
+      - "8090:8080"
+    networks: [lms]
+
+  posthog:
+    image: posthog/posthog:latest
+    <<: [*restart, *logging]
+    profiles: [product]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lms}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/posthog
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: ${POSTHOG_SECRET:-changeme}
+      SITE_URL: http://localhost:8000
+      DISABLE_SECURE_SSL_REDIRECT: "true"
+      IS_BEHIND_PROXY: "true"
+    ports:
+      - "8000:8000"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  unleash:
+    image: unleashorg/unleash-server:latest
+    <<: [*restart, *logging]
+    profiles: [product]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lms}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/unleash
+      DATABASE_SSL: "false"
+    ports:
+      - "4242:4242"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+# ============================================================
+# PHASE 7 — OBSERVABILITY
+# ============================================================
+
+  prometheus:
+    image: prom/prometheus:latest
+    <<: [*restart, *logging]
+    profiles: [observe]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks: [lms]
+
+  grafana:
+    image: grafana/grafana:latest
+    <<: [*restart, *logging]
+    profiles: [observe]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-changeme}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3300:3000"
+    networks: [lms]
+    depends_on:
+      - prometheus
+
+  loki:
+    image: grafana/loki:latest
+    <<: [*restart, *logging]
+    profiles: [observe]
+    volumes:
+      - loki_data:/loki
+      - ./observability/loki-config.yml:/etc/loki/local-config.yaml
+    ports:
+      - "3110:3100"
+    networks: [lms]
+
+  promtail:
+    image: grafana/promtail:latest
+    <<: [*restart, *logging]
+    profiles: [observe]
+    volumes:
+      - /var/log:/var/log
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./observability/promtail-config.yml:/etc/promtail/config.yml
+    networks: [lms]
+    depends_on:
+      - loki
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:latest
+    <<: [*restart, *logging]
+    profiles: [observe]
+    volumes:
+      - ./uptime-kuma:/app/data
+    ports:
+      - "3400:3001"
+    networks: [lms]
+
+  glitchtip:
+    image: glitchtip/glitchtip:latest
+    <<: [*restart, *logging]
+    profiles: [observe]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lms}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/glitchtip
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY: ${GLITCHTIP_SECRET:-changeme}
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      GLITCHTIP_DOMAIN: http://localhost:3500
+    volumes:
+      - glitchtip_data:/code/uploads
+    ports:
+      - "3500:8000"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+# ============================================================
+# PHASE 8 — PAYMENTS + SECURITY
+# ============================================================
+
+  lago:
+    image: getlago/lago:latest
+    <<: [*restart, *logging]
+    profiles: [payments]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-lms}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/lago
+      REDIS_URL: redis://redis:6379
+      SECRET_KEY_BASE: ${LAGO_SECRET:-changeme}
+      RAILS_ENV: production
+    ports:
+      - "3600:3000"
+    networks: [lms]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    <<: [*restart, *logging]
+    profiles: [payments]
+    environment:
+      COLLECTIONS: crowdsecurity/caddy
+    volumes:
+      - ./crowdsec/acquis.yaml:/etc/crowdsec/acquis.yaml
+      - ./caddy/logs:/var/log/caddy:ro
+    networks: [lms]
+
+  infisical:
+    image: infisical/infisical:latest
+    <<: [*restart, *logging]
+    profiles: [payments]
+    environment:
+      ENCRYPTION_KEY: ${INFISICAL_ENCRYPTION_KEY:-changeme}
+      AUTH_SECRET: ${INFISICAL_AUTH_SECRET:-changeme}
+      MONGO_URL: mongodb://mongo:27017/infisical
+      REDIS_URL: redis://redis:6379
+      SITE_URL: http://localhost:8200
+    ports:
+      - "8200:8080"
+    networks: [lms]
+    depends_on:
+      - mongo
+      - redis
