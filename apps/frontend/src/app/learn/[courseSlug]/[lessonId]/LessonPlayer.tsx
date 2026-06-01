@@ -20,6 +20,7 @@ import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/Button';
 import { HlsPlayer } from '@/components/HlsPlayer';
+import { QuizPlayer } from './QuizPlayer';
 
 type LessonType = 'TEXT' | 'PDF' | 'QUIZ' | 'VIDEO';
 
@@ -243,10 +244,6 @@ function LessonBody({ lesson }: { lesson: LessonPayload }) {
     );
   }
 
-  // QUIZ — handled in PR 9.
-  return (
-    <div className="card text-sm text-text-muted">
-      Quiz lessons are wired up in PR 9.
-    </div>
-  );
+  // QUIZ — interactive attempt UI.
+  return <QuizPlayer lessonId={lesson.id} />;
 }

@@ -179,6 +179,15 @@ lessons.get('/:id', requireRole('instructors'), async (c) => {
     durationSeconds: lesson.durationSeconds,
     status: lesson.status,
     isPreview: lesson.isPreview,
+    section: {
+      id: lesson.section.id,
+      title: lesson.section.title,
+      course: {
+        id: lesson.section.course.id,
+        title: lesson.section.course.title,
+        slug: lesson.section.course.slug,
+      },
+    },
   })
 })
 
