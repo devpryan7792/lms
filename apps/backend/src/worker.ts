@@ -27,6 +27,7 @@ import {
 } from './workers/search-index.js'
 import { ensureCoursesCollection } from './lib/typesense.js'
 import { reconcileQueue } from './lib/queues.js'
+import { startTemporalWorker } from './temporal/worker.js'
 
 initSentry()
 
@@ -92,6 +93,9 @@ void (async (): Promise<void> => {
       },
     )
     log('reconcile: scheduled every 30m')
+
+    await startTemporalWorker()
+    log('temporal: enrollment worker started (task queue: lms-enrollment)')
   } catch (err) {
     Sentry.captureException(err, { extra: { stage: 'worker.bootstrap' } })
     console.error('[@lms/worker] bootstrap failed', err)

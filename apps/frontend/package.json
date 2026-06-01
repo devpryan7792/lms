@@ -11,11 +11,13 @@
   },
   "dependencies": {
     "@lms/types": "workspace:*",
+    "@stripe/react-stripe-js": "^3.0.0",
+    "@stripe/stripe-js": "^5.0.0",
+    "clsx": "^2.1.1",
+    "hls.js": "^1.5.17",
     "next": "15.0.3",
     "react": "19.0.0-rc-66855b96-20241106",
     "react-dom": "19.0.0-rc-66855b96-20241106",
-    "clsx": "^2.1.1",
-    "hls.js": "^1.5.17",
     "tailwind-merge": "^2.5.5",
     "zod": "^3.23.8"
   },

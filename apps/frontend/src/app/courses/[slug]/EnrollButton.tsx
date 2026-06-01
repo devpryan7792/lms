@@ -14,7 +14,7 @@ interface Props {
 /**
  * Enroll CTA.
  *  - Free: POST /api/proxy/enrollments → redirect to /learn/:slug
- *  - Paid: route to /auth/login for now; Stripe checkout lands in PR 8
+ *  - Paid: redirect to /checkout/:slug (Stripe Elements)
  *  - Unauthenticated: 401 from backend → kick to /auth/login?next=…
  */
 export function EnrollButton({
@@ -28,6 +28,12 @@ export function EnrollButton({
   const [error, setError] = useState<string | null>(null);
 
   async function enroll() {
+    // Paid path bypasses /api/enrollments entirely.
+    if (!isFree) {
+      router.push(`/checkout/${courseSlug}`);
+      return;
+    }
+
     setError(null);
     setBusy(true);
     try {
@@ -38,11 +44,6 @@ export function EnrollButton({
       });
       if (res.status === 401) {
         router.push(`/auth/login?next=/courses/${courseSlug}`);
-        return;
-      }
-      if (res.status === 402) {
-        // Paid course — checkout flow lands in PR 8.
-        setError('Paid checkout flow lands in PR 8 (Stripe + Temporal).');
         return;
       }
       if (!res.ok) {

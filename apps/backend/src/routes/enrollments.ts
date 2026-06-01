@@ -1,8 +1,13 @@
 /**
  * /api/enrollments — student-side enrollment lookups + free-course enroll.
  *
- * PR 6 scope: only FREE courses can self-enroll here. PAID courses
- * 402 until PR 8 wires Stripe + the Temporal enrollment workflow.
+ * Free vs paid:
+ *   - FREE  courses enroll synchronously through POST /api/enrollments
+ *   - PAID  courses go through POST /api/payments/intent → Stripe
+ *           Elements → webhook → Temporal enrollmentWorkflow, which
+ *           writes the Enrollment row server-side. This route 402s on
+ *           paid course self-enrollment so the UI funnels through the
+ *           paid checkout instead.
  *
  * All routes are gated by authMiddleware at the mount point in
  * apps/backend/src/index.ts.
@@ -54,20 +59,29 @@ enrollments.get('/mine', async (c) => {
   })
 })
 
-// GET /api/enrollments/course/:courseId
-// "Am I enrolled in this course?" — used by the public course page
-// to swap the "Enroll" CTA for a "Resume learning" button.
-enrollments.get('/course/:courseId', async (c) => {
+// GET /api/enrollments/course/:idOrSlug
+// "Am I enrolled in this course?" — used by:
+//   - the public course page (Enroll vs Resume CTA)
+//   - /checkout/:slug/success (poll until the workflow finishes)
+enrollments.get('/course/:idOrSlug', async (c) => {
   const me = await getOrCreateDbUser(c)
+  const idOrSlug = c.req.param('idOrSlug')
+  const course = await prisma.course.findFirst({
+    where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+    select: { id: true },
+  })
+  if (!course) return c.json({ enrolled: false, enrollmentId: null })
+
   const row = await prisma.enrollment.findUnique({
-    where: { studentId_courseId: { studentId: me.id, courseId: c.req.param('courseId') } },
+    where: { studentId_courseId: { studentId: me.id, courseId: course.id } },
   })
   return c.json({ enrolled: Boolean(row), enrollmentId: row?.id ?? null })
 })
 
 // POST /api/enrollments  { courseId }
 // FREE courses only. Returns the existing enrollment if the user is
-// already enrolled (idempotent). PAID courses respond 402.
+// already enrolled (idempotent). PAID courses respond 402 — those
+// flow through /api/payments/intent → Stripe → webhook → Temporal.
 enrollments.post('/', zValidator('json', EnrollSchema), async (c) => {
   const me = await getOrCreateDbUser(c)
   const { courseId } = c.req.valid('json')
@@ -78,7 +92,7 @@ enrollments.post('/', zValidator('json', EnrollSchema), async (c) => {
   }
   if (!course.isFree) {
     throw new HTTPException(402, {
-      message: 'Paid course — checkout flow lands in PR 8',
+      message: 'Paid course — POST /api/payments/intent and use Stripe Elements',
     })
   }
 
