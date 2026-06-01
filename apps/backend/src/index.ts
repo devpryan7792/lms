@@ -62,20 +62,32 @@ export function createApp(): Hono {
   app.route('/health', health)
   app.route('/metrics', metrics)
 
-  // ── Public API routes (no auth) ───────────────────────────
-  app.route('/api/webhooks', webhooks) // Stripe signature, not Bearer token
+  // ── Public API routes (no auth at the mount point) ────────
+  // NB: webhooks validates the Stripe signature in-handler; courses
+  // and search are public-browseable; reviews list is public.
+  app.route('/api/webhooks', webhooks)
   app.route('/api/search', search)
+  app.route('/api/courses', courses) // route file applies auth per-handler
+  app.route('/api/reviews', reviews) // ditto
 
-  // ── Auth-protected API routes ─────────────────────────────
-  app.use('/api/*', authMiddleware)
+  // ── Mounts that gate ALL handlers behind authMiddleware ───
+  app.use('/api/auth/*', authMiddleware)
+  app.use('/api/soketi/*', authMiddleware)
+  app.use('/api/lessons/*', authMiddleware)
+  app.use('/api/enrollments/*', authMiddleware)
+  app.use('/api/payments/*', authMiddleware)
+  app.use('/api/quizzes/*', authMiddleware)
+  app.use('/api/live-classes/*', authMiddleware)
+  app.use('/api/notifications/*', authMiddleware)
+  app.use('/api/instructor/*', authMiddleware)
+  app.use('/api/admin/*', authMiddleware)
+
   app.route('/api/auth', authRoutes)
   app.route('/api/soketi', soketi)
-  app.route('/api/courses', courses)
   app.route('/api/lessons', lessons)
   app.route('/api/enrollments', enrollments)
   app.route('/api/payments', payments)
   app.route('/api/quizzes', quizzes)
-  app.route('/api/reviews', reviews)
   app.route('/api/live-classes', liveClasses)
   app.route('/api/notifications', notifications)
   app.route('/api/instructor', instructor)
