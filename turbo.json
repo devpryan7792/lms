@@ -1,0 +1,77 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [".env", ".env.example", "tsconfig.base.json"],
+  "globalEnv": [
+    "NODE_ENV",
+    "DATABASE_URL",
+    "REDIS_URL",
+    "MINIO_ENDPOINT",
+    "MINIO_PORT",
+    "MINIO_ACCESS_KEY",
+    "MINIO_SECRET_KEY",
+    "MINIO_USE_SSL",
+    "AUTHENTIK_URL",
+    "AUTHENTIK_APP_SLUG",
+    "AUTHENTIK_CLIENT_ID",
+    "AUTHENTIK_CLIENT_SECRET",
+    "AUTHENTIK_ISSUER",
+    "SOKETI_HOST",
+    "SOKETI_PORT",
+    "SOKETI_APP_ID",
+    "SOKETI_APP_KEY",
+    "SOKETI_APP_SECRET",
+    "TEMPORAL_HOST",
+    "TYPESENSE_HOST",
+    "TYPESENSE_PORT",
+    "TYPESENSE_API_KEY",
+    "NOVU_API_URL",
+    "NOVU_API_KEY",
+    "POSTHOG_HOST",
+    "POSTHOG_KEY",
+    "IMGPROXY_URL",
+    "IMGPROXY_KEY",
+    "IMGPROXY_SALT",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_PUBLISHABLE_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "SENTRY_DSN",
+    "PLATFORM_CUT_PERCENT",
+    "PORT",
+    "NEXT_PUBLIC_API_URL",
+    "NEXT_PUBLIC_SOKETI_HOST",
+    "NEXT_PUBLIC_SOKETI_PORT",
+    "NEXT_PUBLIC_SOKETI_APP_KEY",
+    "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+    "NEXT_PUBLIC_POSTHOG_KEY",
+    "NEXT_PUBLIC_IMGPROXY_URL"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": [".next/**", "!.next/cache/**", "dist/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["^build"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": ["coverage/**"]
+    },
+    "test:e2e": {
+      "dependsOn": ["build"]
+    },
+    "lint": {
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "@lms/db#generate": {
+      "cache": false,
+      "outputs": ["node_modules/.prisma/**", "node_modules/@prisma/client/**"]
+    }
+  }
+}

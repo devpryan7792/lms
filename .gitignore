@@ -1,7 +1,40 @@
+# Dependencies
 node_modules/
+
+# Environment
 .env
-*.db
-cloudflared.deb
-uptime-kuma/
+.env.local
+.env.*.local
+!.env.example
+
+# Builds
+dist/
+.next/
+.turbo/
+out/
+
+# Prisma
+prisma/.tmp/
+
+# Testing
+coverage/
+test-results/
+playwright-report/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker volumes (don't commit local data)
 caddy/data/
 caddy/config/
+
+# Misc
+*.log
+*.tsbuildinfo
