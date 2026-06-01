@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/Button';
 import { Input, Select, Textarea } from '@/components/Input';
@@ -53,7 +54,7 @@ const LESSON_TYPE_OPTIONS = [
   { value: 'TEXT', label: 'Text (rich-text article)' },
   { value: 'VIDEO', label: 'Video (HLS stream)' },
   { value: 'PDF', label: 'PDF (downloadable)' },
-  { value: 'QUIZ', label: 'Quiz (linked in PR 9)' },
+  { value: 'QUIZ', label: 'Quiz' },
 ];
 
 const STATUS_TONE: Record<LessonStatus, string> = {
@@ -439,6 +440,14 @@ function SectionRow({
                     });
                   }}
                 />
+              )}
+              {lesson.type === 'QUIZ' && (
+                <Link
+                  href={`/instructor/lessons/${lesson.id}/quiz`}
+                  className="text-xs text-accent underline underline-offset-4 hover:text-accent-strong"
+                >
+                  Edit quiz questions →
+                </Link>
               )}
             </li>
           ))
