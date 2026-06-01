@@ -1,0 +1,30 @@
+{
+  "name": "lms",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Udemy-style course marketplace — production-grade portfolio build",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@9.15.1",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "pnpm --filter @lms/db generate",
+    "db:migrate": "pnpm --filter @lms/db migrate",
+    "db:migrate:dev": "pnpm --filter @lms/db migrate:dev",
+    "db:studio": "pnpm --filter @lms/db studio",
+    "db:seed": "tsx scripts/seed.ts",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json,yaml,yml,prisma}\" --ignore-path .gitignore"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3",
+    "tsx": "^4.19.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.6.3"
+  }
+}
