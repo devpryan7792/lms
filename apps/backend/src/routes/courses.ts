@@ -29,11 +29,28 @@ import { z } from 'zod'
 import { Prisma } from '@lms/db'
 import { prisma } from '../lib/prisma.js'
 import { getOrCreateDbUser } from '../lib/dbUser.js'
+import { searchIndexQueue } from '../lib/queues.js'
 import {
   authMiddleware,
   optionalAuthMiddleware,
   requireRole,
 } from '../middleware/auth.js'
+
+/**
+ * Fire-and-forget search index enqueue. We never block the HTTP response on
+ * Redis being up — if the publish toggle succeeds but the enqueue fails,
+ * the reconcile cron picks it up within 30 minutes.
+ */
+function enqueueSearch(
+  courseId: string,
+  action: 'upsert' | 'delete',
+): void {
+  void searchIndexQueue()
+    .add('search-index', { courseId, action })
+    .catch((err) => {
+      console.error('[courses] search-index enqueue failed', err)
+    })
+}
 
 const courses = new Hono()
 
@@ -327,7 +344,10 @@ courses.patch(
       },
     })
 
-    // TODO(PR 7): if status flipped to PUBLISHED, push search-index job.
+    // Always enqueue. The worker decides upsert vs delete based on the
+    // course's *current* status — so transitioning a course out of
+    // PUBLISHED safely tombstones the Typesense doc.
+    enqueueSearch(updated.id, 'upsert')
     return c.json({ id: updated.id, status: updated.status })
   },
 )
@@ -337,7 +357,7 @@ courses.delete('/:id', authMiddleware, requireRole('instructors'), async (c) => 
   const id = c.req.param('id')
   await loadOwnedCourse(id, dbUser.id)
   await prisma.course.delete({ where: { id } })
-  // TODO(PR 7): push search-index delete job.
+  enqueueSearch(id, 'delete')
   return c.body(null, 204)
 })
 

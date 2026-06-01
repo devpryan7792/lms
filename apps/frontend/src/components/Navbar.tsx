@@ -21,6 +21,21 @@ export async function Navbar() {
           <span className="text-accent">LMS</span>
         </Link>
 
+        <form
+          action="/browse"
+          method="GET"
+          className="hidden flex-1 px-6 md:flex"
+          role="search"
+        >
+          <input
+            name="q"
+            type="search"
+            placeholder="Search courses…"
+            className="input w-full"
+            aria-label="Search courses"
+          />
+        </form>
+
         <div className="flex items-center gap-2">
           <NavLink href="/browse">Browse</NavLink>
           <NavLink href="/instructor">Teach</NavLink>
