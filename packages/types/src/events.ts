@@ -19,8 +19,12 @@ export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]
 
 export type VideoProcessingJob = {
   lessonId: string
-  /** e.g. 'videos-raw/{lessonId}/original.mp4' */
-  rawMinioPath: string
+  /**
+   * Optional hint for the raw object path. The processor lists
+   * `videos-raw/{lessonId}.*` and uses the first match, so a missing
+   * path here is fine — kept for traceability/debugging only.
+   */
+  rawMinioPath?: string
 }
 
 export type SearchIndexJob = {

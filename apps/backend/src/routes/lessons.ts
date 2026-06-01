@@ -22,13 +22,14 @@ import { requireRole } from '../middleware/auth.js'
 
 const lessons = new Hono()
 
-// PR 4 ships TEXT, PDF, QUIZ. VIDEO is added in PR 5 once chunked upload
-// + the BullMQ video-processing worker exist. ASSIGNMENT lands later.
-const LessonTypePr4Schema = z.enum(['TEXT', 'PDF', 'QUIZ'])
+// PR 5: VIDEO is now accepted. Newly created VIDEO/PDF lessons start
+// in PENDING and flip to READY only after the upload-complete handler
+// (PDF) or the video-processing worker (VIDEO) runs. ASSIGNMENT lands later.
+const LessonTypeSchema = z.enum(['TEXT', 'PDF', 'QUIZ', 'VIDEO'])
 
 const CreateLessonSchema = z.object({
   title: z.string().min(1).max(140),
-  type: LessonTypePr4Schema,
+  type: LessonTypeSchema,
   position: z.number().int().nonnegative().optional(),
   contentText: z.string().max(50_000).optional(),
   contentUrl: z.string().max(500).optional(), // MinIO object key for PDFs (uploaded via PR 5)
@@ -90,9 +91,10 @@ lessons.post(
         contentText: body.contentText,
         contentUrl: body.contentUrl,
         isPreview: body.isPreview ?? false,
-        // Lesson is immediately READY for TEXT/PDF/QUIZ. Video lessons
-        // start PENDING in PR 5 until the worker emits the HLS bundle.
-        status: 'READY',
+        // TEXT and QUIZ are immediately READY. VIDEO/PDF start PENDING
+        // until the corresponding upload-complete handler / worker flips
+        // them to READY.
+        status: body.type === 'TEXT' || body.type === 'QUIZ' ? 'READY' : 'PENDING',
       },
     })
     return c.json(
