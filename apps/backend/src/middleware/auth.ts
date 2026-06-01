@@ -69,6 +69,33 @@ export const authMiddleware = createMiddleware(async (c, next) => {
 })
 
 /**
+ * Optional auth — sets `c.user` if a valid Bearer token is present,
+ * but does not reject the request when none is. Used on routes whose
+ * behavior changes for logged-in users (e.g. DRAFT course detail
+ * visibility for the owner) but that anonymous callers can still hit.
+ */
+export const optionalAuthMiddleware = createMiddleware(async (c, next) => {
+  const header = c.req.header('Authorization')
+  if (header?.startsWith('Bearer ')) {
+    const token = header.slice('Bearer '.length).trim()
+    try {
+      const { payload } = await verifyAuthentikToken(token)
+      if (payload.sub) {
+        const user: AuthUser = {
+          id: payload.sub,
+          email: payload.email ?? '',
+          groups: payload.groups ?? [],
+        }
+        c.set('user', user)
+      }
+    } catch {
+      // Ignore — caller will be treated as anonymous.
+    }
+  }
+  await next()
+})
+
+/**
  * Role-based access — checks the JWT `groups` claim.
  * Must be mounted after `authMiddleware`.
  */
