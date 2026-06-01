@@ -4,14 +4,18 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/Button';
 import { Input, Select, Textarea } from '@/components/Input';
+import { Uploader } from '@/components/Uploader';
+
+type LessonType = 'VIDEO' | 'PDF' | 'TEXT' | 'QUIZ' | 'ASSIGNMENT';
+type LessonStatus = 'PENDING' | 'PROCESSING' | 'READY' | 'ERROR';
 
 interface Lesson {
   id: string;
   title: string;
   position: number;
-  type: 'VIDEO' | 'PDF' | 'TEXT' | 'QUIZ' | 'ASSIGNMENT';
+  type: LessonType;
   isPreview: boolean;
-  status: 'PENDING' | 'PROCESSING' | 'READY' | 'ERROR';
+  status: LessonStatus;
 }
 
 interface Section {
@@ -47,9 +51,17 @@ const STATUS_OPTIONS = [
 
 const LESSON_TYPE_OPTIONS = [
   { value: 'TEXT', label: 'Text (rich-text article)' },
-  { value: 'PDF', label: 'PDF (added in PR 5)', disabled: true },
+  { value: 'VIDEO', label: 'Video (HLS stream)' },
+  { value: 'PDF', label: 'PDF (downloadable)' },
   { value: 'QUIZ', label: 'Quiz (linked in PR 9)' },
 ];
+
+const STATUS_TONE: Record<LessonStatus, string> = {
+  PENDING: 'bg-bg-emphasis text-text-secondary',
+  PROCESSING: 'bg-warning-bg text-warning-text',
+  READY: 'bg-success-bg text-success-text',
+  ERROR: 'bg-danger-bg text-danger-text',
+};
 
 async function apiCall<T>(
   path: string,
@@ -310,7 +322,8 @@ function SectionRow({
 }) {
   const [creating, setCreating] = useState(false);
   const [newLessonTitle, setNewLessonTitle] = useState('');
-  const [newLessonType, setNewLessonType] = useState<'TEXT' | 'QUIZ'>('TEXT');
+  const [newLessonType, setNewLessonType] =
+    useState<'TEXT' | 'QUIZ' | 'VIDEO' | 'PDF'>('TEXT');
 
   async function createLesson(e: React.FormEvent) {
     e.preventDefault();
@@ -331,6 +344,7 @@ function SectionRow({
         lessons: [...section.lessons, created],
       });
       setNewLessonTitle('');
+      setNewLessonType('TEXT');
       setCreating(false);
     } catch (err) {
       onError((err as Error).message);
@@ -371,21 +385,61 @@ function SectionRow({
           section.lessons.map((lesson) => (
             <li
               key={lesson.id}
-              className="flex items-center justify-between rounded-xs px-2 py-1.5 hover:bg-bg-muted"
+              className="flex flex-col gap-2 rounded-xs px-2 py-1.5 hover:bg-bg-muted"
             >
-              <span className="flex items-center gap-2">
-                <span className="rounded-xs bg-bg-emphasis px-1.5 py-0.5 text-[10px] uppercase text-text-secondary">
-                  {lesson.type}
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <span className="rounded-xs bg-bg-emphasis px-1.5 py-0.5 text-[10px] uppercase text-text-secondary">
+                    {lesson.type}
+                  </span>
+                  <span>{lesson.title}</span>
+                  <span
+                    className={`rounded-xs px-1.5 py-0.5 text-[10px] uppercase ${STATUS_TONE[lesson.status]}`}
+                  >
+                    {lesson.status}
+                  </span>
                 </span>
-                <span>{lesson.title}</span>
-              </span>
-              <button
-                onClick={() => deleteLesson(lesson.id)}
-                className="text-xs text-text-muted hover:text-danger-text"
-                type="button"
-              >
-                Remove
-              </button>
+                <button
+                  onClick={() => deleteLesson(lesson.id)}
+                  className="text-xs text-text-muted hover:text-danger-text"
+                  type="button"
+                >
+                  Remove
+                </button>
+              </div>
+              {lesson.type === 'VIDEO' && (
+                <Uploader
+                  lessonId={lesson.id}
+                  kind="video"
+                  accept="video/*"
+                  onComplete={() => {
+                    // The status updates async via the worker; show
+                    // PROCESSING immediately, refresh server-rendered
+                    // page to pick up READY on next render.
+                    onUpdate({
+                      ...section,
+                      lessons: section.lessons.map((l) =>
+                        l.id === lesson.id ? { ...l, status: 'PROCESSING' } : l,
+                      ),
+                    });
+                  }}
+                />
+              )}
+              {lesson.type === 'PDF' && (
+                <Uploader
+                  lessonId={lesson.id}
+                  kind="pdf"
+                  accept="application/pdf"
+                  onComplete={() => {
+                    onUpdate({
+                      ...section,
+                      lessons: section.lessons.map((l) =>
+                        l.id === lesson.id ? { ...l, status: 'READY' } : l,
+                      ),
+                    });
+                  }}
+                />
+              )}
             </li>
           ))
         )}
@@ -409,11 +463,14 @@ function SectionRow({
             label="Type"
             value={newLessonType}
             onChange={(e) =>
-              setNewLessonType(e.target.value as 'TEXT' | 'QUIZ')
+              setNewLessonType(
+                e.target.value as 'TEXT' | 'QUIZ' | 'VIDEO' | 'PDF',
+              )
             }
-            options={LESSON_TYPE_OPTIONS.filter((o) => !o.disabled).map(
-              ({ value, label }) => ({ value, label }),
-            )}
+            options={LESSON_TYPE_OPTIONS.map(({ value, label }) => ({
+              value,
+              label,
+            }))}
           />
           <div className="flex gap-2">
             <Button type="submit" size="sm">

@@ -8,8 +8,16 @@
  *
  * Bucket layout per LMS_Backend_Schema.md §3.
  */
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { Readable } from 'node:stream'
 import { env } from './env.js'
 
 export const BUCKETS = {
@@ -67,4 +75,75 @@ export async function presignedPutUrl(
 ): Promise<string> {
   const cmd = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType })
   return getSignedUrl(s3(), cmd, { expiresIn: expiresInSeconds })
+}
+
+/**
+ * Stream-download an object as a Node Readable.
+ * Used by the video-processing worker to feed ffmpeg without buffering
+ * the whole video into memory.
+ */
+export async function downloadObjectStream(
+  bucket: BucketName,
+  key: string,
+): Promise<Readable> {
+  const res = await s3().send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+  if (!res.Body) {
+    throw new Error(`MinIO object missing body: ${bucket}/${key}`)
+  }
+  return res.Body as Readable
+}
+
+/**
+ * Server-side PUT. Used for files we produce on the backend (HLS
+ * segments, thumbnails). Clients use presignedPutUrl instead and PUT
+ * directly to MinIO.
+ */
+export async function putObject(
+  bucket: BucketName,
+  key: string,
+  body: Buffer | Uint8Array | string | Readable,
+  contentType: string,
+): Promise<void> {
+  await s3().send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+    }),
+  )
+}
+
+/**
+ * Delete a single object. Idempotent.
+ */
+export async function deleteObject(bucket: BucketName, key: string): Promise<void> {
+  await s3().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }))
+}
+
+/**
+ * Delete every object under a given prefix. Used to clean up a lesson's
+ * HLS bundle on re-upload or delete.
+ */
+export async function deletePrefix(bucket: BucketName, prefix: string): Promise<void> {
+  let continuationToken: string | undefined
+  do {
+    const list = await s3().send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+      }),
+    )
+    const keys = list.Contents?.map((o) => o.Key).filter((k): k is string => Boolean(k)) ?? []
+    if (keys.length > 0) {
+      await s3().send(
+        new DeleteObjectsCommand({
+          Bucket: bucket,
+          Delete: { Objects: keys.map((Key) => ({ Key })) },
+        }),
+      )
+    }
+    continuationToken = list.IsTruncated ? list.NextContinuationToken : undefined
+  } while (continuationToken)
 }

@@ -37,6 +37,7 @@ import quizzes from './routes/quizzes.js'
 import reviews from './routes/reviews.js'
 import search from './routes/search.js'
 import soketi from './routes/soketi.js'
+import uploads from './routes/uploads.js'
 import webhooks from './routes/webhooks.js'
 
 initSentry()
@@ -74,6 +75,7 @@ export function createApp(): Hono {
   app.use('/api/auth/*', authMiddleware)
   app.use('/api/soketi/*', authMiddleware)
   app.use('/api/lessons/*', authMiddleware)
+  app.use('/api/uploads/*', authMiddleware)
   app.use('/api/enrollments/*', authMiddleware)
   app.use('/api/payments/*', authMiddleware)
   app.use('/api/quizzes/*', authMiddleware)
@@ -85,6 +87,7 @@ export function createApp(): Hono {
   app.route('/api/auth', authRoutes)
   app.route('/api/soketi', soketi)
   app.route('/api/lessons', lessons)
+  app.route('/api/uploads', uploads)
   app.route('/api/enrollments', enrollments)
   app.route('/api/payments', payments)
   app.route('/api/quizzes', quizzes)
