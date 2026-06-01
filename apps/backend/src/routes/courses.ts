@@ -193,8 +193,17 @@ courses.get('/:idOrSlug', optionalAuthMiddleware, async (c) => {
     }
   }
 
-  // isEnrolled: deferred to PR 8 when real enrollments exist.
-  const isEnrolled = false
+  // Enrollment lookup is cheap (single indexed row); only run it for
+  // authenticated viewers. PAID enrollment writes still wait on PR 8.
+  let isEnrolled = false
+  if (auth) {
+    const me = await getOrCreateDbUser(c)
+    const row = await prisma.enrollment.findUnique({
+      where: { studentId_courseId: { studentId: me.id, courseId: course.id } },
+      select: { id: true },
+    })
+    isEnrolled = Boolean(row)
+  }
 
   return c.json({
     id: course.id,

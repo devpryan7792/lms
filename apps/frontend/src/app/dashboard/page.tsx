@@ -1,5 +1,5 @@
-import { apiServer, ApiError } from '@/lib/api';
 import Link from 'next/link';
+import { apiServer, ApiError } from '@/lib/api';
 import { Button } from '@/components/Button';
 
 interface MeResponse {
@@ -9,24 +9,45 @@ interface MeResponse {
   groups?: string[];
 }
 
+interface EnrollmentsResponse {
+  items: Array<{
+    id: string;
+    enrolledAt: string;
+    progressPercent: number;
+    completedAt: string | null;
+    course: {
+      id: string;
+      slug: string;
+      title: string;
+      thumbnailUrl: string | null;
+      level: string;
+      language: string;
+    };
+  }>;
+}
+
 /**
- * Authenticated dashboard root. Calls GET /api/auth/me on the backend so
- * the user record is upserted (per PR 2 contract) and we get the canonical
- * profile. The /api/auth route validates the JWT in the cookie.
+ * Student dashboard. Calls /api/auth/me (canonical profile) +
+ * /api/enrollments/mine (continue-learning list).
  *
- * Routes inside /dashboard/* are gated by src/middleware.ts (cookie
- * presence). Full role-based gating arrives in PR 13/14.
+ * Cookie gating is done by src/middleware.ts; if either call 401s we
+ * still render with the error so the user knows what's wrong.
  */
 export default async function DashboardPage() {
-  let me: MeResponse | { error: string };
-  try {
-    me = await apiServer<MeResponse>('/api/auth/me');
-  } catch (err) {
-    me =
-      err instanceof ApiError
-        ? { error: `${err.status} ${err.message}` }
-        : { error: (err as Error).message };
-  }
+  const [meResult, enrollmentsResult] = await Promise.allSettled([
+    apiServer<MeResponse>('/api/auth/me'),
+    apiServer<EnrollmentsResponse>('/api/enrollments/mine'),
+  ]);
+
+  const me =
+    meResult.status === 'fulfilled'
+      ? meResult.value
+      : meResult.reason instanceof ApiError
+        ? { error: `${meResult.reason.status} ${meResult.reason.message}` }
+        : { error: (meResult.reason as Error).message };
+
+  const enrollments =
+    enrollmentsResult.status === 'fulfilled' ? enrollmentsResult.value.items : [];
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-12">
@@ -39,19 +60,60 @@ export default async function DashboardPage() {
         </Link>
       </div>
 
-      <div className="card mt-8">
+      <section className="mt-10">
+        <h2 className="text-lg font-semibold">Continue learning</h2>
+        {enrollments.length === 0 ? (
+          <p className="mt-2 text-sm text-text-muted">
+            You haven&apos;t enrolled in any courses yet.{' '}
+            <Link href="/browse" className="text-accent hover:underline">
+              Browse courses
+            </Link>
+            .
+          </p>
+        ) : (
+          <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {enrollments.map((e) => (
+              <li
+                key={e.id}
+                className="card flex flex-col gap-3 transition hover:border-accent/40"
+              >
+                <Link
+                  href={`/learn/${e.course.slug}`}
+                  className="flex flex-col gap-3"
+                >
+                  <div className="aspect-video w-full rounded-md bg-bg-base" />
+                  <div className="flex flex-col gap-1">
+                    <h3 className="text-base font-medium">{e.course.title}</h3>
+                    <p className="text-xs text-text-muted">
+                      {e.course.level} · {e.course.language}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="h-1.5 flex-1 overflow-hidden rounded bg-bg-base">
+                      <div
+                        className="h-full bg-accent"
+                        style={{ width: `${e.progressPercent}%` }}
+                      />
+                    </div>
+                    <span className="font-mono text-[10px] text-text-muted">
+                      {Math.round(e.progressPercent)}%
+                    </span>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-10">
         <h2 className="text-sm font-medium uppercase tracking-wide text-text-secondary">
           Your profile
         </h2>
         <pre className="mt-3 overflow-auto rounded-md bg-bg-base p-4 font-mono text-xs leading-relaxed text-text-secondary">
           {JSON.stringify(me, null, 2)}
         </pre>
-      </div>
-
-      <p className="mt-6 text-sm text-text-muted">
-        Enrolled courses, in-progress lessons, and live class schedule will
-        appear here once PR 4/6/10 land.
-      </p>
+      </section>
     </div>
   );
 }
