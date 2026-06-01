@@ -1,0 +1,7 @@
+FROM node:20-alpine
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@9 --activate
+# pnpm workspace install is performed at the repo root via docker-compose
+# (this Dockerfile is built with the workspace context in compose).
+EXPOSE 3000
+CMD ["pnpm", "dev"]

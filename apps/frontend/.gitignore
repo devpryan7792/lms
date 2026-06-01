@@ -1,0 +1,12 @@
+# Next.js build output
+.next/
+out/
+
+# Misc
+*.tsbuildinfo
+
+# Local env
+.env*.local
+
+# Vercel
+.vercel/

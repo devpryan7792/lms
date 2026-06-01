@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Base layer overrides — kept minimal so per-component styling stays in JSX. */
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-bg-base text-text-primary font-sans antialiased;
+  }
+
+  /* Focus ring uses the amber accent per design brief. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-bg-base;
+  }
+}
+
+@layer components {
+  /* Card primitive — strict 12px radius per design brief. */
+  .card {
+    @apply rounded-xl bg-bg-subtle p-6 shadow-inset-stroke;
+  }
+}
