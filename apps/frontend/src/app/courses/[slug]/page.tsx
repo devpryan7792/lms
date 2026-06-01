@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { apiServer, ApiError } from '@/lib/api';
 import { Button } from '@/components/Button';
+import { EnrollButton } from './EnrollButton';
 
 interface CourseDetail {
   id: string;
@@ -69,16 +70,18 @@ export default async function CourseDetailPage({ params }: PageProps) {
       </p>
 
       <div className="mt-8 flex items-center gap-4">
-        <Link href="/auth/login">
-          <Button>
-            {course.isFree
-              ? 'Enrol for free'
-              : `Buy — $${(course.priceCents / 100).toFixed(2)}`}
-          </Button>
-        </Link>
-        <span className="text-xs text-text-muted">
-          Checkout flow lands in PR 8 (Stripe + Temporal enrollment workflow).
-        </span>
+        {course.isEnrolled ? (
+          <Link href={`/learn/${course.slug}`}>
+            <Button>Resume learning</Button>
+          </Link>
+        ) : (
+          <EnrollButton
+            courseId={course.id}
+            courseSlug={course.slug}
+            isFree={course.isFree}
+            priceCents={course.priceCents}
+          />
+        )}
       </div>
 
       <div className="mt-12">
